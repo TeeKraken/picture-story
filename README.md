@@ -46,7 +46,7 @@ The interesting logic is small and pure, in `src/logic/`:
 
 `src/save-status.ts` is the "Not saved" warning; `src/save.ui.test.ts` tests it, and the save paths, with storage that is denied or over quota (vitest + jsdom).
 
-The offline logic is in `src/sw/worker.js` (tested in `worker.test.ts`); the build inlines it into `/sw.js` with the list of files to cache. At install, each version fetches the page, checks that every script and stylesheet it loads is in that version's own file list (during a deploy, the page can briefly come from a different release), caches those files, and only then stores the page. A mismatch fails the install, so the previous version and its cache stay in charge. The stored page is never overwritten afterwards, so the offline app always matches its scripts, and a new version is used offline only after it has installed completely.
+The offline logic is in `src/sw/worker.js` (tested in `worker.test.ts`); the build inlines it into `/sw.js` with the list of files to cache. At install, each version fetches the page, checks that it is exactly the page that version was built with (during a deploy, the page can briefly come from a different release), caches its files, and only then stores the page. A mismatch fails the install, so the previous version and its cache stay in charge. The stored page is never overwritten afterwards, so the offline app always matches its scripts, and a new version is used offline only after it has installed completely.
 
 It is a static site (Vite + vanilla TypeScript) with no environment variables or secrets, hosted on Vercel.
 
