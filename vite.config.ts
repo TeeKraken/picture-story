@@ -16,7 +16,7 @@ function serviceWorker(): Plugin {
   return {
     name: "picture-story-sw",
     apply: "build",
-    // After Vite has written index.html, so the page counts towards the cache name too.
+    // After Vite has generated index.html, which the cache name and shellHash both need.
     enforce: "post",
     generateBundle(_options, bundle) {
       const hash = createHash("sha256");
@@ -38,7 +38,10 @@ function serviceWorker(): Plugin {
         ...built.filter((f) => f !== "index.html").map((f) => `/${f}`),
         ...publicFiles.map((f) => `/${f}`),
       ];
-      const config = { cacheName: `picture-story-${hash.digest("hex").slice(0, 12)}`, precache };
+      const page = bundle["index.html"];
+      if (page?.type !== "asset") throw new Error("index.html must be built before sw.js");
+      const shellHash = createHash("sha256").update(page.source).digest("hex");
+      const config = { cacheName: `picture-story-${hash.digest("hex").slice(0, 12)}`, precache, shellHash };
       const source = `// Generated at build time from src/sw/worker.js.\n${workerSource}\nregisterWorker(self, ${JSON.stringify(config)});\n`;
       this.emitFile({ type: "asset", fileName: "sw.js", source });
     },

@@ -1,6 +1,7 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error plain JS module without type declarations
-import { registerWorker, shellAssets } from "./worker.js";
+import { registerWorker } from "./worker.js";
 
 const ORIGIN = "https://story.test";
 const key = (r: Request | string) => new URL(typeof r === "string" ? r : r.url, ORIGIN).pathname;
@@ -51,17 +52,24 @@ const page = (version: string) =>
   `<html><head><title>${version} shell</title><script type="module" crossorigin src="/assets/${version}.js"></script>` +
   `<link rel="stylesheet" crossorigin href="/assets/${version}.css"><link rel="manifest" href="/manifest.webmanifest"></head></html>`;
 
+/** What the build puts in a worker: its cache, its files and the hash of its own page. */
+const release = (name: string, html: string, assets: string) => ({
+  cacheName: `story-${name}`,
+  precache: ["/", `/assets/${assets}.js`, `/assets/${assets}.css`],
+  shellHash: createHash("sha256").update(html).digest("hex"),
+});
+
 function deploy(version: string) {
   net.files = new Map([
     ["/", page(version)],
     [`/assets/${version}.js`, `${version} script`],
     [`/assets/${version}.css`, `${version} styles`],
   ]);
-  return { cacheName: `story-${version}`, precache: ["/", `/assets/${version}.js`, `/assets/${version}.css`] };
+  return release(version, page(version), version);
 }
 
 /** One worker version, registered against the shared caches. */
-function worker(caches: ReturnType<typeof fakeCaches>, config: { cacheName: string; precache: string[] }) {
+function worker(caches: ReturnType<typeof fakeCaches>, config: ReturnType<typeof release>) {
   const listeners: Record<string, (e: unknown) => void> = {};
   const scope = {
     location: { origin: ORIGIN },
@@ -97,15 +105,6 @@ function reset() {
   net.online = true;
   net.fail.clear();
 }
-
-describe("shellAssets", () => {
-  it("lists this site's scripts and stylesheets, not other links or other sites", () => {
-    const html =
-      page("v9") +
-      '<link rel="icon" href="/icon.svg"><script src="https://cdn.example/x.js"></script><link rel=modulepreload href="/assets/chunk.js">';
-    expect(shellAssets(html, ORIGIN)).toEqual(["/assets/v9.js", "/assets/v9.css", "/assets/chunk.js"]);
-  });
-});
 
 describe("service worker", () => {
   it("serves the installed shell and its files offline", async () => {
@@ -198,5 +197,28 @@ describe("service worker", () => {
     net.files.set("/", page("v1"));
     net.files.set("/assets/v1.js", "v1 script");
     await expect(worker(caches, v2config).install()).rejects.toThrow(/another release/);
+  });
+
+  it("handles a release that changes only the page: refuses the old page, then installs the new one", async () => {
+    reset();
+    const caches = fakeCaches();
+    const v1 = worker(caches, deploy("v1"));
+    await v1.install();
+    await v1.activate();
+
+    // Same scripts and styles, new title. Mid-deploy, "/" still serves the old page.
+    const html = page("v1").replace("v1 shell", "v1 retitled");
+    const config = release("v1-retitled", html, "v1");
+    await expect(worker(caches, config).install()).rejects.toThrow(/another release/);
+    expect([...caches.stores.keys()]).toEqual(["story-v1"]);
+
+    // The deploy finishes and the browser tries again.
+    net.files.set("/", html);
+    const next = worker(caches, config);
+    await next.install();
+    await next.activate();
+    net.online = false;
+    expect(await (await next.navigate("/")).text()).toContain("v1 retitled");
+    expect(await (await next.get("/assets/v1.js")).text()).toBe("v1 script");
   });
 });
