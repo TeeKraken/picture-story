@@ -16,6 +16,8 @@ function serviceWorker(): Plugin {
   return {
     name: "picture-story-sw",
     apply: "build",
+    // After Vite has written index.html, so the page counts towards the cache name too.
+    enforce: "post",
     generateBundle(_options, bundle) {
       const hash = createHash("sha256");
       const built = Object.keys(bundle).sort();
